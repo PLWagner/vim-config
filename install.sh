@@ -8,9 +8,11 @@
 #   3. Symlink ~/.vimrc -> ~/.vim/vimrc, backing up any pre-existing file.
 #   4. Init/update all git submodules (plugins & themes) without erroring
 #      if they are already present and up to date.
+#   5. Generate help tags for all plugins (:h nerdtree, :h fugitive, ...).
 #
 # Usage:
-#   ./install.sh
+#   ./install.sh            # install / repair
+#   ./install.sh --update   # also pull the latest version of every plugin
 #
 set -euo pipefail
 
@@ -21,6 +23,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 TARGET_VIM_DIR="${HOME}/.vim"
 TARGET_VIMRC="${HOME}/.vimrc"
 BACKUP_SUFFIX="$(date +%Y%m%d%H%M%S).bak"
+
+UPDATE=0
+case "${1:-}" in
+    "") ;;
+    -u|--update) UPDATE=1 ;;
+    -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    *) printf 'ERROR: unknown argument: %s\n' "$1" >&2; exit 1 ;;
+esac
 
 log()  { printf '==> %s\n' "$1"; }
 warn() { printf 'WARNING: %s\n' "$1" >&2; }
@@ -73,6 +83,7 @@ mkdir -p "${SCRIPT_DIR}/pack/plugins/start"
 mkdir -p "${SCRIPT_DIR}/pack/plugins/opt"
 mkdir -p "${SCRIPT_DIR}/pack/themes/start"
 mkdir -p "${SCRIPT_DIR}/pack/themes/opt"
+mkdir -p "${SCRIPT_DIR}/undo"   # persistent undo files (see vimrc)
 
 # ---------------------------------------------------------------------------
 # 2. Symlink this repo to ~/.vim (skip if the script already lives there).
@@ -108,7 +119,27 @@ log "Syncing and updating git submodules"
     cd "$SCRIPT_DIR"
     git submodule sync --recursive
     git submodule update --init --recursive
+    if [ "$UPDATE" -eq 1 ]; then
+        log "Updating plugins to their latest upstream versions"
+        git submodule update --remote --merge
+        log "Plugins updated; review with 'git diff --submodule' and commit the bumps"
+    fi
 )
+
+# ---------------------------------------------------------------------------
+# 5. Generate help tags so plugin docs are available through :help.
+# ---------------------------------------------------------------------------
+if command -v vim >/dev/null 2>&1; then
+    log "Generating help tags"
+    vim -Nu NONE -i NONE -es '+packloadall' '+helptags ALL' '+qa!' </dev/null || warn "helptags generation failed"
+fi
+
+if ! command -v fzf >/dev/null 2>&1; then
+    warn "fzf binary not found; install it (e.g. 'apt install fzf') or run ${SCRIPT_DIR}/pack/plugins/start/fzf/install --bin"
+fi
+if ! command -v rg >/dev/null 2>&1; then
+    warn "ripgrep (rg) not found; fzf.vim's :Rg (,g) needs it (e.g. 'apt install ripgrep')"
+fi
 
 log "Vim configuration installed successfully."
 log "Run 'vim' and check ':scriptnames' or open a file to verify plugins load."
